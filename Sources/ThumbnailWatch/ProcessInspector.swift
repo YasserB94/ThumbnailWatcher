@@ -17,11 +17,7 @@ struct ProcessInspector {
 
   func listPIDs() throws -> [pid_t] {
     // get amount of running processes so we can allocate enough memory
-    let estPidCount = proc_listallpids(nil, 0)
-
-    guard estPidCount >= 0 else {
-      throw ProcessInspectorError.sysCallFailed(errno)
-    }
+    let estPidCount = try self.callSys { proc_listallpids(nil, 0) }
 
     guard estPidCount > 0 else {
       throw ProcessInspectorError.noPIDsFound
@@ -33,11 +29,7 @@ struct ProcessInspector {
     let pidsBufferSizeInBytes = Int32(pidsBuffer.count * MemoryLayout<pid_t>.stride)
 
     // write all pids into buffer -> returns total written PIDS
-    let pidCount = proc_listallpids(&pidsBuffer, pidsBufferSizeInBytes)
-
-    guard pidCount >= 0 else {
-      throw ProcessInspectorError.sysCallFailed(errno)
-    }
+    let pidCount = try self.callSys { proc_listallpids(&pidsBuffer, pidsBufferSizeInBytes) }
 
     guard pidCount > 0 else {
       throw ProcessInspectorError.noPIDsFound
@@ -52,14 +44,11 @@ struct ProcessInspector {
   func getName(pid: pid_t) throws -> String {
     // kernel names are <=32bytes ?
     var nameBuffer = [CChar](repeating: 0, count: 64)
-    let nameLength = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
-
+    let nameLength = try self.callSys { proc_name(pid, &nameBuffer, UInt32(nameBuffer.count)) }
     guard nameLength > 0 else {
-      if errno == ESRCH {
-        throw ProcessInspectorError.pidNotFound
-      }
-      throw ProcessInspectorError.sysCallFailed(errno)
+      throw ProcessInspectorError.unexpectedSysResult("Empty process name")
     }
+
     // convet c signed bytes to swift unsigned bytes.
     let nameBytes = nameBuffer.map { UInt8(bitPattern: $0) }
     return self.decodeCString(bytes: nameBytes)
@@ -69,13 +58,8 @@ struct ProcessInspector {
     var taskAllInfo = proc_taskallinfo()
     let expectedByteCount = Int32(MemoryLayout<proc_taskallinfo>.size)
     // proc_pidinfo writes to taskAllInfo and returns bytes it wrote
-    let copiedByteCount = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskAllInfo, expectedByteCount)
-
-    guard copiedByteCount > 0 else {
-      if errno == ESRCH {
-        throw ProcessInspectorError.pidNotFound
-      }
-      throw ProcessInspectorError.sysCallFailed(errno)
+    let copiedByteCount = try self.callSys {
+      proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskAllInfo, expectedByteCount)
     }
 
     guard copiedByteCount == expectedByteCount else {
@@ -83,8 +67,10 @@ struct ProcessInspector {
         "Expected \(expectedByteCount) bytes. received \(copiedByteCount) bytes")
     }
 
-    var bsdInfo = taskAllInfo.pbsd  // Identity, parent, status, and start time.
-    let taskInfo = taskAllInfo.ptinfo  // Memory, CPU time, and threads.
+    // id, parent, status, start
+    var bsdInfo = taskAllInfo.pbsd
+    // memory,cpu,threads
+    let taskInfo = taskAllInfo.ptinfo
 
     // C array pbi_name = tuple thjus copy raw bytes into swift array
     let nameBytes = withUnsafeBytes(of: &bsdInfo.pbi_name) {
@@ -108,14 +94,7 @@ struct ProcessInspector {
 
   func getFileDescriptors(of pid: pid_t) throws -> [proc_fdinfo] {
     // call without a buffer -> returns how many bytes would be written, so we can allocate
-    let estRequiredByteCount = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-
-    guard estRequiredByteCount > 0 else {
-      if errno == ESRCH {
-        throw ProcessInspectorError.pidNotFound
-      }
-      throw ProcessInspectorError.sysCallFailed(errno)
-    }
+    let estRequiredByteCount = try self.callSys { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0) }
 
     // stride = size of one  descriptor bytes+padding
     let descriptorStride = MemoryLayout<proc_fdinfo>.stride
@@ -127,14 +106,9 @@ struct ProcessInspector {
     let descriptorBufferSizeInBytes = Int32(descriptorsBuffer.count * descriptorStride)
 
     // write descriptors into buffer (returns total bytes written)
-    let copiedByteCount = proc_pidinfo(
-      pid, PROC_PIDLISTFDS, 0, &descriptorsBuffer, descriptorBufferSizeInBytes)
-
-    guard copiedByteCount >= 0 else {
-      if errno == ESRCH {
-        throw ProcessInspectorError.pidNotFound
-      }
-      throw ProcessInspectorError.sysCallFailed(errno)
+    let copiedByteCount = try self.callSys {
+      proc_pidinfo(
+        pid, PROC_PIDLISTFDS, 0, &descriptorsBuffer, descriptorBufferSizeInBytes)
     }
 
     // check total descriptors received and strip trailing bytes
@@ -147,4 +121,28 @@ struct ProcessInspector {
     let nameBytes = bytes.prefix { $0 != 0 }
     return String(decoding: nameBytes, as: UTF8.self)
   }
+
+  /// Clears errno runs call and throws on failure
+  private func callSys(_ cb: () -> Int32) throws -> Int32 {
+    errno = 0
+    let result = cb()
+
+    guard result <= 0 else {
+      return result
+    }
+    // 0 could be error or success but empty
+    let errorCode = errno
+
+    // ESRCH = No such process. (man intro 2)
+    if errorCode == ESRCH {
+      throw ProcessInspectorError.pidNotFound
+    }
+    // negative = failed. 0 is only success when errorCode stayed 0
+    guard result >= 0 && errorCode == 0 else {
+      throw ProcessInspectorError.sysCallFailed(errorCode)
+    }
+
+    return result
+  }
+
 }
