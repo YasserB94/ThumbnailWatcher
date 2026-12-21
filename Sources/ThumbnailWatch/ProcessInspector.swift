@@ -4,90 +4,147 @@ enum ProcessInspectorError: Error {
   case noPIDsFound
   case sysCallFailed(Int32)
   case pidNotFound
+  case unexpectedSysResult(String?)
 }
 
 struct ProcessInspector {
   static let shared = ProcessInspector()
+
+  // Extra headroom in memory buffers created when requesting process info
+  // we often need to check howmuch memory we need to allocate, though between allocation and retrieval
+  // there could be changes to the info. thus we add some headroom ensuring there is enough space in the buffer
+  private static let bufferHeadroom = 128
+
   func listPIDs() throws -> [pid_t] {
-    let count = proc_listallpids(nil, 0)
-    guard count >= 0 else {
+    // get amount of running processes so we can allocate enough memory
+    let estPidCount = proc_listallpids(nil, 0)
+
+    guard estPidCount >= 0 else {
       throw ProcessInspectorError.sysCallFailed(errno)
     }
-    guard count > 0 else {
+
+    guard estPidCount > 0 else {
       throw ProcessInspectorError.noPIDsFound
     }
 
-    // Allocate buffer to hold Ids
-    var pids = [pid_t](repeating: 0, count: Int(count))
+    var pidsBuffer = [pid_t](repeating: 0, count: Int(estPidCount) + Self.bufferHeadroom)
 
-    // Populate buffer
-    let actualCount = pids.withUnsafeMutableBytes {
-      proc_listallpids($0.baseAddress, Int32($0.count))
-    }
+    // C needs the size of allocated pids array -> num slots * slotsize
+    let pidsBufferSizeInBytes = Int32(pidsBuffer.count * MemoryLayout<pid_t>.stride)
 
-    guard actualCount >= 0 else {
+    // write all pids into buffer -> returns total written PIDS
+    let pidCount = proc_listallpids(&pidsBuffer, pidsBufferSizeInBytes)
+
+    guard pidCount >= 0 else {
       throw ProcessInspectorError.sysCallFailed(errno)
     }
 
-    guard actualCount > 0 else {
+    guard pidCount > 0 else {
       throw ProcessInspectorError.noPIDsFound
     }
 
-    // Remove empty space from buffer
-    let populated = pids.prefix(Int(actualCount))
-
-    return Array(populated)
-  }
-
-  func getName(pid: pid_t) throws -> String {
-    // Allocate
-    var buf = [CChar](repeating: 0, count: 256)
-    let res = proc_name(pid, &buf, UInt32(buf.count))
-
-    guard res > 0 else {
-      throw ProcessInspectorError.sysCallFailed(errno)
-    }
-    let bytes = buf.map { UInt8(bitPattern: $0) }
-    return self.decodeCString(bytes: bytes)
-  }
-
-  func getInfo(pid: pid_t) throws -> ProcessInfo {
-    // Allocate
-    var info = proc_taskallinfo()
-    let size = Int32(MemoryLayout<proc_taskallinfo>.size)
-    // Populate
-    let res = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &info, size)
-
-    guard res == size else {
-      throw ProcessInspectorError.sysCallFailed(errno)
-    }
-
-    var bsd = info.pbsd
-
-    // Get name
-    let nameBytes = withUnsafeBytes(of: &bsd.pbi_name) { Array($0) }
-    let name = self.decodeCString(bytes: nameBytes)
-
-    let task = info.ptinfo
-
-    return ProcessInfo(
-      pid: pid_t(bsd.pbi_pid),
-      parentPID: pid_t(bsd.pbi_ppid),
-      name: name,
-      status: bsd.pbi_status,
-      startTime: bsd.pbi_start_tvsec,
-      memUsage: task.pti_resident_size,
-      virtMemUsage: task.pti_virtual_size,
-      userCPUTime: task.pti_total_user,
-      sysCPUTime: task.pti_total_system,
-      threadCount: task.pti_threadnum,
-      openFileCount: bsd.pbi_nfiles
+    return Array(
+      // Drop any trailing space from the buffer
+      pidsBuffer.prefix(Int(pidCount))
     )
   }
 
+  func getName(pid: pid_t) throws -> String {
+    // kernel names are <=32bytes ?
+    var nameBuffer = [CChar](repeating: 0, count: 64)
+    let nameLength = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
+
+    guard nameLength > 0 else {
+      if errno == ESRCH {
+        throw ProcessInspectorError.pidNotFound
+      }
+      throw ProcessInspectorError.sysCallFailed(errno)
+    }
+    // convet c signed bytes to swift unsigned bytes.
+    let nameBytes = nameBuffer.map { UInt8(bitPattern: $0) }
+    return self.decodeCString(bytes: nameBytes)
+  }
+
+  func getInfo(pid: pid_t) throws -> ProcessInfo {
+    var taskAllInfo = proc_taskallinfo()
+    let expectedByteCount = Int32(MemoryLayout<proc_taskallinfo>.size)
+    // proc_pidinfo writes to taskAllInfo and returns bytes it wrote
+    let copiedByteCount = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &taskAllInfo, expectedByteCount)
+
+    guard copiedByteCount > 0 else {
+      if errno == ESRCH {
+        throw ProcessInspectorError.pidNotFound
+      }
+      throw ProcessInspectorError.sysCallFailed(errno)
+    }
+
+    guard copiedByteCount == expectedByteCount else {
+      throw ProcessInspectorError.unexpectedSysResult(
+        "Expected \(expectedByteCount) bytes. received \(copiedByteCount) bytes")
+    }
+
+    var bsdInfo = taskAllInfo.pbsd  // Identity, parent, status, and start time.
+    let taskInfo = taskAllInfo.ptinfo  // Memory, CPU time, and threads.
+
+    // C array pbi_name = tuple thjus copy raw bytes into swift array
+    let nameBytes = withUnsafeBytes(of: &bsdInfo.pbi_name) {
+      buffer in Array(buffer)
+    }
+
+    return ProcessInfo(
+      pid: pid_t(bsdInfo.pbi_pid),
+      parentPID: pid_t(bsdInfo.pbi_ppid),
+      name: self.decodeCString(bytes: nameBytes),
+      status: bsdInfo.pbi_status,
+      startTime: bsdInfo.pbi_start_tvsec,
+      memUsage: taskInfo.pti_resident_size,
+      virtMemUsage: taskInfo.pti_virtual_size,
+      userCPUTime: taskInfo.pti_total_user,
+      sysCPUTime: taskInfo.pti_total_system,
+      threadCount: taskInfo.pti_threadnum,
+      openFileCount: bsdInfo.pbi_nfiles
+    )
+  }
+
+  func getFileDescriptors(of pid: pid_t) throws -> [proc_fdinfo] {
+    // call without a buffer -> returns how many bytes would be written, so we can allocate
+    let estRequiredByteCount = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+
+    guard estRequiredByteCount > 0 else {
+      if errno == ESRCH {
+        throw ProcessInspectorError.pidNotFound
+      }
+      throw ProcessInspectorError.sysCallFailed(errno)
+    }
+
+    // stride = size of one  descriptor bytes+padding
+    let descriptorStride = MemoryLayout<proc_fdinfo>.stride
+    let descriptorCapacity = (Int(estRequiredByteCount) / descriptorStride) + Self.bufferHeadroom
+
+    var descriptorsBuffer = [proc_fdinfo](repeating: proc_fdinfo(), count: descriptorCapacity)
+
+    // calc total buffer size
+    let descriptorBufferSizeInBytes = Int32(descriptorsBuffer.count * descriptorStride)
+
+    // write descriptors into buffer (returns total bytes written)
+    let copiedByteCount = proc_pidinfo(
+      pid, PROC_PIDLISTFDS, 0, &descriptorsBuffer, descriptorBufferSizeInBytes)
+
+    guard copiedByteCount >= 0 else {
+      if errno == ESRCH {
+        throw ProcessInspectorError.pidNotFound
+      }
+      throw ProcessInspectorError.sysCallFailed(errno)
+    }
+
+    // check total descriptors received and strip trailing bytes
+    let copiedDescriptorCount = Int(copiedByteCount) / descriptorStride
+    return Array(descriptorsBuffer.prefix(copiedDescriptorCount))
+  }
+
+  /// Strips any trailing empty bytes and returns an UTF-8 string
   private func decodeCString(bytes: [UInt8]) -> String {
-    // Remove empty bytes
-    let populated = bytes.prefix { $0 != 0 }
-    return String(decoding: populated, as: UTF8.self)
+    let nameBytes = bytes.prefix { $0 != 0 }
+    return String(decoding: nameBytes, as: UTF8.self)
   }
 }

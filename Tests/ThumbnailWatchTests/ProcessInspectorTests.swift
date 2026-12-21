@@ -17,7 +17,7 @@ import Testing
   #expect(!name.isEmpty)
 }
 
-@Test func getProcessInfo() throws {
+@Test func getInfo() throws {
   let pid = getpid()
   let parentPID = getppid()
   let info = try ProcessInspector.shared.getInfo(pid: pid)
@@ -30,4 +30,10 @@ import Testing
   #expect(info.memUsage > 0)
   #expect(info.virtMemUsage > 0)
   #expect(info.threadCount > 0)
+}
+
+@Test func getFileDescriptors() throws {
+  let pid = getpid()
+  let descriptors = try ProcessInspector.shared.getFileDescriptors(of: pid)
+  #expect(!descriptors.isEmpty)
 }
