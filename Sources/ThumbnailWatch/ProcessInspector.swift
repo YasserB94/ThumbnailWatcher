@@ -1,9 +1,10 @@
 import Darwin
+import Foundation
 
 enum ProcessInspectorError: Error {
   case noPIDsFound
-  case sysCallFailed(Int32)
-  case pidNotFound
+  case sysCallFailed(POSIXErrorCode)
+  case unknownSysError(Int32)
   case unexpectedSysResult(String?)
 }
 
@@ -164,18 +165,18 @@ struct ProcessInspector {
     guard result <= 0 else {
       return result
     }
-    // 0 could be error or success but empty
     let errorCode = errno
 
-    // ESRCH = No such process. (man intro 2)
-    if errorCode == ESRCH {
-      throw ProcessInspectorError.pidNotFound
+    // could be 0 on succes - empty
+    if result == 0 && errorCode == 0 {
+      return result
     }
-    // negative = failed. 0 is only success when errorCode stayed 0
-    guard result >= 0 && errorCode == 0 else {
-      throw ProcessInspectorError.sysCallFailed(errorCode)
+
+    guard let posixError = POSIXErrorCode(rawValue: errorCode) else {
+      throw ProcessInspectorError.unknownSysError(errorCode)
     }
-    return result
+
+    throw ProcessInspectorError.sysCallFailed(posixError)
   }
 
 }
