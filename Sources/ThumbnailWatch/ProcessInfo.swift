@@ -35,7 +35,5 @@ struct ProcessInfo: Identifiable {
     init?(status: UInt32) {
       self.init(rawValue: Int(status))
     }
-
   }
-
 }

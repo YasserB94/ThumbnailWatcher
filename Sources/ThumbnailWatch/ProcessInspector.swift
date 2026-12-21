@@ -116,6 +116,40 @@ struct ProcessInspector {
     return Array(descriptorsBuffer.prefix(copiedDescriptorCount))
   }
 
+  func getFilePath(pid: pid_t, descriptor: proc_fdinfo) throws -> String? {
+    /// Only vnode descriptors reference fs
+    guard descriptor.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) else {
+      return nil
+    }
+
+    var vnodeInfo = vnode_fdinfowithpath()
+    let expectedByteCount = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+
+    let copiedByteCount = try self.callSys {
+      proc_pidfdinfo(
+        pid, descriptor.proc_fd, PROC_PIDFDVNODEPATHINFO,
+        &vnodeInfo,
+        expectedByteCount
+      )
+    }
+    guard copiedByteCount == expectedByteCount else {
+      throw ProcessInspectorError.unexpectedSysResult(
+        "Expected \(expectedByteCount) bytes. received \(copiedByteCount) bytes"
+      )
+    }
+
+    let pathBytes = withUnsafeBytes(of: &vnodeInfo.pvip.vip_path) { buffer in
+      Array(buffer)
+    }
+
+    let path = self.decodeCString(bytes: pathBytes)
+    return path.isEmpty ? nil : path
+  }
+
+  func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) throws -> [String] {
+    return try descriptors.map { try self.getFilePath(pid: pid, descriptor: $0) }.compactMap { $0 }
+  }
+
   /// Strips any trailing empty bytes and returns an UTF-8 string
   private func decodeCString(bytes: [UInt8]) -> String {
     let nameBytes = bytes.prefix { $0 != 0 }
@@ -141,7 +175,6 @@ struct ProcessInspector {
     guard result >= 0 && errorCode == 0 else {
       throw ProcessInspectorError.sysCallFailed(errorCode)
     }
-
     return result
   }
 
