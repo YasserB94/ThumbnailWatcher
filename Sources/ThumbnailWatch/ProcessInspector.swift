@@ -158,6 +158,9 @@ struct ProcessInspector {
   }
 
   /// Clears errno runs call and throws on failure
+  ///
+  /// - throws ProcessInspectorError
+  /// - throws POSIXError
   private func callSys(_ cb: () -> Int32) throws -> Int32 {
     errno = 0
     let result = cb()
@@ -175,8 +178,8 @@ struct ProcessInspector {
     guard let posixError = POSIXErrorCode(rawValue: errorCode) else {
       throw ProcessInspectorError.unknownSysError(errorCode)
     }
+    throw POSIXError(posixError)
 
-    throw ProcessInspectorError.sysCallFailed(posixError)
   }
 
 }
