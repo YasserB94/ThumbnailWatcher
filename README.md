@@ -27,6 +27,7 @@ _(According to some posts; re-saving problematic excel files under a different f
 Since the libproc api is new to me I decided to keep this core logic in a separate repo.
 This also allows me to easily build small applications or cli tools sharing this logic.
 
+
 ## How it works
 
 - The watcher scans immediately, then waits 5 seconds between scans by default. 
@@ -39,7 +40,9 @@ Before sending each signal the watcher collects the process details and open fil
 After the batch finishes, `onTerminated` receives the records.
 
 
-> [!NOTE] The code discards permission errors. Thus the code must run as the same user that triggers the Thumbnail processes or root
+> [!NOTE] 
+> The code silently skips processes on permission errors. 
+> run as the same user that triggers the Thumbnail processes or root
 
 
 ## Getting started
@@ -58,8 +61,8 @@ let watcher = ThumbnailWatcher(
             print(process.info.name, process.info.pid, process.filePaths)
         }
     },
-    terminationThreshold: 9,
-    interval: .seconds(5)
+    terminationThreshold: 5, // kills when 6 or more are running 
+    interval: .seconds(5) // check every 5s
 )
 
 try await watcher.start()
@@ -103,3 +106,4 @@ Callbacks can receive full file paths that reveal usernames and document names. 
 ## License
 
 [MIT](LICENSE.md)
+
