@@ -8,7 +8,7 @@ enum ThumbnailProcessName: String, CaseIterable {
   case web = "WebThumbnailExtension"
 }
 
-enum ThumbnailWatcherError: Error {
+enum ThumbnailWatcherError: Error, Equatable {
   case alreadyStarted
   case termniationFailed(Int32, pid_t)
 }
