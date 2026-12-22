@@ -1,0 +1,11 @@
+line_length:
+  warning: 120
+  ignores_urls: true
+  ignores_comments: true
+disabled_rules:
+  - opening_brace
+excluded:
+  - .build
+  - .git
+  - bin
+  - Tests/Debug
