@@ -152,7 +152,7 @@ public actor ThumbnailWatcher {
       )
       terminatedProcesses.append(TerminatedProcess(info: info, filePaths: files))
       try self.onBeforeTerminationCallback?(info, files)
-      try self.killProcess(pid: info.pid)
+      try self.killProcess(info: info)
     }
     // Communicate
     return terminatedProcesses
@@ -164,9 +164,19 @@ public actor ThumbnailWatcher {
     return files
   }
 
-  private func killProcess(pid: pid_t) throws {
+  private func killProcess(info: ProcessInfo) throws {
+    let pid = info.pid
     // man 2 kill
     guard pid > 0 else { throw POSIXError(.EINVAL) }
+
+    // Guard - Check if the given info still belongs to the active pid
+    let current = try self.inspector.getInfo(pid: pid)
+    guard current.startTime == info.startTime,
+      current.name == info.name
+    else {
+      return
+    }
+
     let res = Darwin.kill(pid, SIGKILL)
 
     guard res == 0 else {
