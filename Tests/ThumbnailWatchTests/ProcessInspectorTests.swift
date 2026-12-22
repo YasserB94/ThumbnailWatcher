@@ -1,4 +1,5 @@
 import Darwin
+import Foundation
 import Testing
 
 @testable import ThumbnailWatch
@@ -6,7 +7,8 @@ import Testing
 /// Run a serialized suite so tests are not in parallel since we want fresh reads from the system
 @Suite(.serialized)
 struct ProcessInspectorTests {
-  @Test func listPIDs() async throws {
+
+  @Test func listPIDs() throws {
     let pid = getpid()
     let pids = try ProcessInspector.shared.listPIDs()
 
@@ -14,7 +16,7 @@ struct ProcessInspectorTests {
     #expect(pids.contains(pid))
   }
 
-  @Test func getName() async throws {
+  @Test func getName() throws {
     let pid = getpid()
     let name = try ProcessInspector.shared.getName(pid: pid)
     #expect(!name.isEmpty)
