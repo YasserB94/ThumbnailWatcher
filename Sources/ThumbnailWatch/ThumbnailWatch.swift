@@ -54,12 +54,12 @@ public actor ThumbnailWatcher {
 
   /// Creates a watcher that waits `interval` between scans.
   ///
-  /// - Parameter terminationTreshold: The maximum number of matching processes allowed. Defaults to 5.
+  /// - Parameter terminationTreshold: The maximum number of matching processes allowed. Defaults to 9.
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
     inspector: ProcessInspector = ProcessInspector.shared,
-    terminationTreshold: Int = 5,
+    terminationTreshold: Int = 9,
     interval: Duration = .seconds(5)
   ) {
     self.onTerminatedCallback = onTerminated
