@@ -58,7 +58,7 @@ let watcher = ThumbnailWatcher(
             print(process.info.name, process.info.pid, process.filePaths)
         }
     },
-    terminationThreshold: 10,
+    terminationThreshold: 9,
     interval: .seconds(5)
 )
 
