@@ -61,6 +61,11 @@ public actor ThumbnailWatcher {
       throw ThumbnailWatcherError.alreadyStarted
     }
 
+    // ensure if start ever finishes we clear the task
+    defer {
+      self.monitoringTask = nil
+    }
+    // Task that bubbles errors
     self.monitoringTask = Task { [weak self] in
       while !Task.isCancelled {
         guard let self = self else { break }
@@ -72,15 +77,17 @@ public actor ThumbnailWatcher {
         try await Task.sleep(for: self.interval)
       }
     }
-
-    self.monitoringTask = nil
+    // await the infinite loop
+    try await self.monitoringTask?.value
   }
 
   public func stop() {
     if let task = self.monitoringTask {
       task.cancel()
-      self.monitoringTask = nil
     }
+  }
+
+  public func clear() {
     self.processesSnapshot = []
   }
 
