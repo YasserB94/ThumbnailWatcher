@@ -16,7 +16,7 @@ public enum ThumbnailWatcherError: Error, Equatable {
   /// The watcher is already monitoring processes.
   case alreadyStarted
   /// Sending SIGKILL failed with the given error number and process ID.
-  case termniationFailed(Int32, pid_t)
+  case terminationFailed(Int32, pid_t)
 }
 
 /// A record of a process targeted for termination.
@@ -172,7 +172,7 @@ public actor ThumbnailWatcher {
     guard res == 0 else {
       let err = errno
       guard let code = POSIXErrorCode(rawValue: err) else {
-        throw ThumbnailWatcherError.termniationFailed(err, pid)
+        throw ThumbnailWatcherError.terminationFailed(err, pid)
       }
       switch code {
       // Already dead

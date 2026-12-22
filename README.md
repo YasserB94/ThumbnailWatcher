@@ -86,7 +86,7 @@ do {
 } catch ThumbnailWatcherError.alreadyStarted {
     // The existing monitoring task keeps running.
     print("The watcher is already running.")
-} catch ThumbnailWatcherError.termniationFailed(let errorCode, let pid) {
+} catch ThumbnailWatcherError.terminationFailed(let errorCode, let pid) {
     // SIGKILL failed with an unrecognized errno value.
     print("Failed to send SIGKILL to PID \(pid) (errno \(errorCode)).")
 } catch let error as POSIXError {
