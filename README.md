@@ -1,0 +1,105 @@
+# ThumbnailWatch
+
+> [!WARNING]
+> When the combined process count exceeds the limit, ThumbnailWatch sends SIGKILL to all matching processes.
+
+A Swift package for macOS that: 
+- watches `WebThumbnailExtension` and `OfficeThumbnailExtension`
+- terminates them when too many accumulate
+- reports which files they had open.
+
+## Why it exists
+
+Debugging a client's device we noticed heavy cpu consumption from WebThumbnailExtension.
+The machine was upgraded and freshly re-installed yet the issue occurs on the newer machine with vastly more resources as well.
+
+Notable, is that this only occurs when working with Microsoft Office Applications (Word/Excel) 
+
+The client would have to navigate into Activity Monitor on a frozen device and attempt to force quit all the processes or reboot their device
+
+It seems related to a bug relating QuickLook thumbnail generation and certain Office files.
+Researching this issue, unfortunately resulted in the conclusion that Microsoft blames Apple, and Apple does not see this as a priority.
+_(I have found 3y+ old reports of this issue.)_
+
+The goal is simple; Automate killing the processes when they are building up and identify problematic files.
+_(According to some posts; re-saving problematic excel files under a different format, eg xlsx to xls or vice-versa could resolve the issue)_
+
+Since the libproc api is new to me I decided to keep this core logic in a separate repo.
+This also allows me to easily build small applications or cli tools sharing this logic.
+
+## How it works
+
+- The watcher scans immediately, then waits 5 seconds between scans by default. 
+- It counts both proces names towards the treshold. CPU usage doesn't affect the decision.
+
+> **With the default limit of 9, a count of 10 triggers SIGKILL for all 10 matching processes.** This can interrupt thumbnail generation. _(Since OfficeThumbnailExtension seems to be the cause of the repeated calls its killed as well.)_
+
+Before sending each signal the watcher collects the process details and open file paths and calls the optional `onBeforeTerminationCallback`. 
+
+After the batch finishes, `onTerminated` receives the records.
+
+
+> [!NOTE] The code discards permission errors. Thus the code must run as the same user that triggers the Thumbnail processes or root
+
+
+## Getting started
+
+Requires macOS 13 or later.
+Add this repository as a local Swift package and link the `ThumbnailWatch` library to your target.
+
+```swift
+import ThumbnailWatch
+
+let watcher = ThumbnailWatcher(
+    onTerminated: { processes in
+        // WARN: This example prints full paths, 
+        // which can include usernames and document names.
+        for process in processes {
+            print(process.info.name, process.info.pid, process.filePaths)
+        }
+    },
+    terminationTreshold: 10,
+    interval: .seconds(5)
+)
+
+try await watcher.start()
+
+```
+
+`start()` waits until monitoring ends. 
+Call `await watcher.stop()` from another task to request cancellation. 
+
+### Error handling
+
+If a callback throws, monitoring stops and `start()` propagates the error.
+
+```swift
+import Foundation
+
+do {
+    try await watcher.start()
+} catch is CancellationError {
+    // Expected when stop() interrupts the wait between scans.
+} catch ThumbnailWatcherError.alreadyStarted {
+    // The existing monitoring task keeps running.
+    print("The watcher is already running.")
+} catch ThumbnailWatcherError.termniationFailed(let errorCode, let pid) {
+    // SIGKILL failed with an unrecognized errno value.
+    print("Failed to send SIGKILL to PID \(pid) (errno \(errorCode)).")
+} catch let error as POSIXError {
+    print("System call failed:", error.code, error.localizedDescription)
+} catch let error as ProcessInspectorError {
+    print("Process inspection failed:", error)
+} catch {
+    print("Monitoring stopped with error:", error)
+}
+```
+
+## Privacy
+
+ThumbnailWatch keeps the latest process snapshot in memory. It doesn't save or transmit the data.
+Callbacks can receive full file paths that reveal usernames and document names. Redact sensitive details before logging or sharing them.
+
+## License
+
+[MIT](LICENSE.md)
