@@ -1,6 +1,6 @@
 import Darwin
 
-struct ProcessInfo: Identifiable {
+struct ProcessInfo: Identifiable, Sendable {
   var id: pid_t { self.pid }
 
   let pid: pid_t
