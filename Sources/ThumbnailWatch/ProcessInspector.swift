@@ -1,22 +1,22 @@
 import Darwin
 import Foundation
 
-enum ProcessInspectorError: Error {
+public enum ProcessInspectorError: Error {
   case noPIDsFound
   case sysCallFailed(POSIXErrorCode)
   case unknownSysError(Int32)
   case unexpectedSysResult(String?)
 }
-
-struct ProcessInspector {
-  static let shared = ProcessInspector()
+/// Siomple wrapper for libproc calls to check processers and their open files
+public struct ProcessInspector: Sendable {
+  public static let shared = ProcessInspector()
 
   // Extra headroom in memory buffers created when requesting process info
   // we often need to check howmuch memory we need to allocate, though between allocation and retrieval
   // there could be changes to the info. thus we add some headroom ensuring there is enough space in the buffer
   private static let bufferHeadroom = 128
 
-  func listPIDs() throws -> [pid_t] {
+  public func listPIDs() throws -> [pid_t] {
     // get amount of running processes so we can allocate enough memory
     let estPidCount = try self.callSys { proc_listallpids(nil, 0) }
 
@@ -42,7 +42,7 @@ struct ProcessInspector {
     )
   }
 
-  func getName(pid: pid_t) throws -> String {
+  public func getName(pid: pid_t) throws -> String {
     // kernel names are <=32bytes ?
     var nameBuffer = [CChar](repeating: 0, count: 64)
     let nameLength = try self.callSys { proc_name(pid, &nameBuffer, UInt32(nameBuffer.count)) }
@@ -55,7 +55,7 @@ struct ProcessInspector {
     return self.decodeCString(bytes: nameBytes)
   }
 
-  func getInfo(pid: pid_t) throws -> ProcessInfo {
+  public func getInfo(pid: pid_t) throws -> ProcessInfo {
     var taskAllInfo = proc_taskallinfo()
     let expectedByteCount = Int32(MemoryLayout<proc_taskallinfo>.size)
     // proc_pidinfo writes to taskAllInfo and returns bytes it wrote
@@ -93,7 +93,7 @@ struct ProcessInspector {
     )
   }
 
-  func getFileDescriptors(of pid: pid_t) throws -> [proc_fdinfo] {
+  public func getFileDescriptors(of pid: pid_t) throws -> [proc_fdinfo] {
     // call without a buffer -> returns how many bytes would be written, so we can allocate
     let estRequiredByteCount = try self.callSys { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0) }
 
@@ -117,7 +117,7 @@ struct ProcessInspector {
     return Array(descriptorsBuffer.prefix(copiedDescriptorCount))
   }
 
-  func getFilePath(pid: pid_t, descriptor: proc_fdinfo) throws -> String? {
+  public func getFilePath(pid: pid_t, descriptor: proc_fdinfo) throws -> String? {
     /// Only vnode descriptors reference fs
     guard descriptor.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) else {
       return nil
@@ -147,7 +147,7 @@ struct ProcessInspector {
     return path.isEmpty ? nil : path
   }
 
-  func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) throws -> [String] {
+  public func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) throws -> [String] {
     return try descriptors.map { try self.getFilePath(pid: pid, descriptor: $0) }.compactMap { $0 }
   }
 

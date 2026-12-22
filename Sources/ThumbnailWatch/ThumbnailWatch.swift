@@ -3,44 +3,50 @@ import Darwin
 // https://docs.swift.org/swift-book
 import Foundation
 
-enum ThumbnailProcessName: String, CaseIterable {
+public enum ThumbnailProcessName: String, CaseIterable {
   case office = "OfficeThumbnailExtension"
   case web = "WebThumbnailExtension"
 }
 
-enum ThumbnailWatcherError: Error, Equatable {
+public enum ThumbnailWatcherError: Error, Equatable {
   case alreadyStarted
   case termniationFailed(Int32, pid_t)
 }
 
-struct TerminatedProcess {
-  let info: ProcessInfo
-  let filePaths: [String]
+public struct TerminatedProcess: Sendable, Codable {
+  public let info: ProcessInfo
+  public let filePaths: [String]
 }
 
-actor ThumbnailWatcher {
+public actor ThumbnailWatcher {
+  public typealias OnBeforeTerminationCallback =
+    @Sendable (_ process: ProcessInfo, _ filePaths: [String]) throws -> Void
+
+  private let onBeforeTerminationCallback: OnBeforeTerminationCallback?
+
   public typealias OnTerminatedCallback =
     @Sendable (_ processes: [TerminatedProcess]) async throws -> Void
   private let onTerminatedCallback: OnTerminatedCallback
 
-  static let processTreshold = 5
+  public static let processTreshold = 5
   private let inspector: ProcessInspector
   private let interval: Duration
   private var monitoringTask: Task<Void, Error>? = nil
 
-  private(set) var processesSnapshot: [ThumbnailWatch.ProcessInfo] = []
+  public private(set) var processesSnapshot: [ThumbnailWatch.ProcessInfo] = []
 
-  var isWatching: Bool { self.monitoringTask != nil }
+  public var isWatching: Bool { self.monitoringTask != nil }
 
-  init(
+  public init(
     onTerminated: @escaping OnTerminatedCallback,
+    onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
     inspector: ProcessInspector = ProcessInspector.shared,
     interval: Duration = .seconds(5)
   ) {
     self.onTerminatedCallback = onTerminated
+    self.onBeforeTerminationCallback = onBeforeTerminationCallback
     self.inspector = inspector
     self.interval = interval
-
   }
 
   deinit {
@@ -50,28 +56,27 @@ actor ThumbnailWatcher {
     }
   }
 
-  func start() throws {
+  public func start() async throws {
     guard false == self.isWatching else {
       throw ThumbnailWatcherError.alreadyStarted
     }
+
     self.monitoringTask = Task { [weak self] in
       while !Task.isCancelled {
         guard let self = self else { break }
-        do {
-          try await self.updateProcessesSnapshot()
-          let terminated = try await self.handleSnapshotUpdate()
-          if let terminated = terminated, terminated.count > 0 {
-            try await self.onTerminatedCallback(terminated)
-          }
-          try await Task.sleep(for: self.interval)
-        } catch is CancellationError {
-          break
+        try await self.updateProcessesSnapshot()
+        let terminated = try await self.handleSnapshotUpdate()
+        if let terminated = terminated, terminated.count > 0 {
+          try await self.onTerminatedCallback(terminated)
         }
+        try await Task.sleep(for: self.interval)
       }
     }
+
+    self.monitoringTask = nil
   }
 
-  func stop() {
+  public func stop() {
     if let task = self.monitoringTask {
       task.cancel()
       self.monitoringTask = nil
@@ -115,20 +120,9 @@ actor ThumbnailWatcher {
         pid: info.pid,
         descriptors: try self.inspector.getFileDescriptors(of: info.pid)
       )
-      // Terminate Process
-      try self.killProcess(pid: info.pid)
-      // persist process info and paths
-
-      print("\(info.pid)|\(info.name) Terminated")
-      if files.count > 0 {
-
-        print(" Files:")
-        for f in files {
-          print("   \(f)")
-        }
-      }
-
       terminatedProcesses.append(TerminatedProcess(info: info, filePaths: files))
+      try self.onBeforeTerminationCallback?(info, files)
+      try self.killProcess(pid: info.pid)
     }
     // Communicate
     return terminatedProcesses
