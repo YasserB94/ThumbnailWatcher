@@ -41,7 +41,7 @@ public actor ThumbnailWatcher {
   private let onTerminatedCallback: OnTerminatedCallback
 
   /// The maximum number of matching processes allowed before the watcher sends SIGKILL to all matches.
-  private let terminationTreshold: Int
+  private let terminationThreshold: Int
   private let inspector: ProcessInspector
   private let interval: Duration
   private var monitoringTask: Task<Void, Error>? = nil
@@ -54,19 +54,19 @@ public actor ThumbnailWatcher {
 
   /// Creates a watcher that waits `interval` between scans.
   ///
-  /// - Parameter terminationTreshold: The maximum number of matching processes allowed. Defaults to 9.
+  /// - Parameter terminationThreshold: The maximum number of matching processes allowed. Defaults to 9.
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
     inspector: ProcessInspector = ProcessInspector.shared,
-    terminationTreshold: Int = 9,
+    terminationThreshold: Int = 9,
     interval: Duration = .seconds(5)
   ) {
     self.onTerminatedCallback = onTerminated
     self.onBeforeTerminationCallback = onBeforeTerminationCallback
     self.inspector = inspector
     self.interval = interval
-    self.terminationTreshold = terminationTreshold
+    self.terminationThreshold = terminationThreshold
   }
 
   deinit {
@@ -140,7 +140,7 @@ public actor ThumbnailWatcher {
   }
 
   private func handleSnapshotUpdate() throws -> [TerminatedProcess]? {
-    guard self.processesSnapshot.count > self.terminationTreshold else {
+    guard self.processesSnapshot.count > self.terminationThreshold else {
       return nil
     }
     var terminatedProcesses = [TerminatedProcess]()

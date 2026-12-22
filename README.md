@@ -30,7 +30,7 @@ This also allows me to easily build small applications or cli tools sharing this
 ## How it works
 
 - The watcher scans immediately, then waits 5 seconds between scans by default. 
-- It counts both proces names towards the treshold. CPU usage doesn't affect the decision.
+- It counts both proces names towards the threshold. CPU usage doesn't affect the decision.
 
 > **With the default limit of 9, a count of 10 triggers SIGKILL for all 10 matching processes.** This can interrupt thumbnail generation. _(Since OfficeThumbnailExtension seems to be the cause of the repeated calls its killed as well.)_
 
@@ -58,7 +58,7 @@ let watcher = ThumbnailWatcher(
             print(process.info.name, process.info.pid, process.filePaths)
         }
     },
-    terminationTreshold: 10,
+    terminationThreshold: 10,
     interval: .seconds(5)
 )
 
