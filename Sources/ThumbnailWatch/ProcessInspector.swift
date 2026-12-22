@@ -1,14 +1,20 @@
 import Darwin
 import Foundation
 
+/// Errors encountered while inspecting processes.
 public enum ProcessInspectorError: Error {
+  /// The system returned no process identifiers.
   case noPIDsFound
+  /// A system call failed with the given POSIX error.
   case sysCallFailed(POSIXErrorCode)
+  /// The system returned an unrecognized error number.
   case unknownSysError(Int32)
+  /// A system call returned an unexpected result.
   case unexpectedSysResult(String?)
 }
-/// Siomple wrapper for libproc calls to check processers and their open files
+/// Inspects running processes and their open files using libproc.
 public struct ProcessInspector: Sendable {
+  /// The shared process inspector.
   public static let shared = ProcessInspector()
 
   // Extra headroom in memory buffers created when requesting process info
@@ -16,6 +22,7 @@ public struct ProcessInspector: Sendable {
   // there could be changes to the info. thus we add some headroom ensuring there is enough space in the buffer
   private static let bufferHeadroom = 128
 
+  /// Returns the process identifiers reported by the system.
   public func listPIDs() throws -> [pid_t] {
     // get amount of running processes so we can allocate enough memory
     let estPidCount = try self.callSys { proc_listallpids(nil, 0) }
@@ -42,6 +49,7 @@ public struct ProcessInspector: Sendable {
     )
   }
 
+  /// Returns the name of the specified process.
   public func getName(pid: pid_t) throws -> String {
     // kernel names are <=32bytes ?
     var nameBuffer = [CChar](repeating: 0, count: 64)
@@ -55,6 +63,7 @@ public struct ProcessInspector: Sendable {
     return self.decodeCString(bytes: nameBytes)
   }
 
+  /// Returns a snapshot of the process and its resource usage.
   public func getInfo(pid: pid_t) throws -> ProcessInfo {
     var taskAllInfo = proc_taskallinfo()
     let expectedByteCount = Int32(MemoryLayout<proc_taskallinfo>.size)
@@ -93,6 +102,7 @@ public struct ProcessInspector: Sendable {
     )
   }
 
+  /// Returns the process's open file descriptors.
   public func getFileDescriptors(of pid: pid_t) throws -> [proc_fdinfo] {
     // call without a buffer -> returns how many bytes would be written, so we can allocate
     let estRequiredByteCount = try self.callSys { proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0) }
@@ -117,6 +127,7 @@ public struct ProcessInspector: Sendable {
     return Array(descriptorsBuffer.prefix(copiedDescriptorCount))
   }
 
+  /// Returns the descriptor's filesystem path, or `nil` if it has none.
   public func getFilePath(pid: pid_t, descriptor: proc_fdinfo) throws -> String? {
     /// Only vnode descriptors reference fs
     guard descriptor.proc_fdtype == UInt32(PROX_FDTYPE_VNODE) else {
@@ -147,6 +158,7 @@ public struct ProcessInspector: Sendable {
     return path.isEmpty ? nil : path
   }
 
+  /// Returns paths in descriptor order, skipping descriptors without a path.
   public func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) throws -> [String] {
     return try descriptors.map { try self.getFilePath(pid: pid, descriptor: $0) }.compactMap { $0 }
   }

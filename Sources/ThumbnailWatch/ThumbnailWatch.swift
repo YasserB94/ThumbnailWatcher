@@ -3,40 +3,56 @@ import Darwin
 // https://docs.swift.org/swift-book
 import Foundation
 
+/// Thumbnail extension process names monitored by the watcher.
 public enum ThumbnailProcessName: String, CaseIterable {
+  /// The Office thumbnail extension.
   case office = "OfficeThumbnailExtension"
+  /// The web thumbnail extension.
   case web = "WebThumbnailExtension"
 }
 
+/// Errors raised while monitoring thumbnail processes.
 public enum ThumbnailWatcherError: Error, Equatable {
+  /// The watcher is already monitoring processes.
   case alreadyStarted
+  /// Sending SIGKILL failed with the given error number and process ID.
   case termniationFailed(Int32, pid_t)
 }
 
+/// A record of a process targeted for termination.
 public struct TerminatedProcess: Sendable, Codable {
+  /// The process snapshot captured before termination.
   public let info: ProcessInfo
+  /// The open file paths found before termination.
   public let filePaths: [String]
 }
 
+/// Monitors thumbnail extensions and terminates all matches when their count exceeds ``processTreshold``.
 public actor ThumbnailWatcher {
+  /// Runs before each SIGKILL. Throwing stops monitoring before the signal is sent.
   public typealias OnBeforeTerminationCallback =
     @Sendable (_ process: ProcessInfo, _ filePaths: [String]) throws -> Void
 
   private let onBeforeTerminationCallback: OnBeforeTerminationCallback?
 
+  /// Receives the batch after the watcher finishes sending termination signals.
   public typealias OnTerminatedCallback =
     @Sendable (_ processes: [TerminatedProcess]) async throws -> Void
   private let onTerminatedCallback: OnTerminatedCallback
 
+  /// The maximum number of matching processes allowed before the watcher sends SIGKILL to all matches.
   public static let processTreshold = 5
   private let inspector: ProcessInspector
   private let interval: Duration
   private var monitoringTask: Task<Void, Error>? = nil
 
+  /// The latest matching processes, captured before any termination attempts.
   public private(set) var processesSnapshot: [ThumbnailWatch.ProcessInfo] = []
 
+  /// Whether the monitoring task is still active.
   public var isWatching: Bool { self.monitoringTask != nil }
 
+  /// Creates a watcher that waits `interval` between scans.
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
@@ -56,6 +72,7 @@ public actor ThumbnailWatcher {
     }
   }
 
+  /// Starts monitoring and waits until stopped or an error occurs.
   public func start() async throws {
     guard false == self.isWatching else {
       throw ThumbnailWatcherError.alreadyStarted
@@ -81,12 +98,14 @@ public actor ThumbnailWatcher {
     try await self.monitoringTask?.value
   }
 
+  /// Requests cancellation of the monitoring task.
   public func stop() {
     if let task = self.monitoringTask {
       task.cancel()
     }
   }
 
+  /// Empties the current snapshot without stopping monitoring.
   public func clear() {
     self.processesSnapshot = []
   }
