@@ -27,7 +27,7 @@ public struct TerminatedProcess: Sendable, Codable {
   public let filePaths: [String]
 }
 
-/// Monitors thumbnail extensions and terminates all matches when their count exceeds ``processTreshold``.
+/// Monitors thumbnail extensions and terminates all matches when their count exceeds the configured limit.
 public actor ThumbnailWatcher {
   /// Runs before each SIGKILL. Throwing stops monitoring before the signal is sent.
   public typealias OnBeforeTerminationCallback =
@@ -41,7 +41,7 @@ public actor ThumbnailWatcher {
   private let onTerminatedCallback: OnTerminatedCallback
 
   /// The maximum number of matching processes allowed before the watcher sends SIGKILL to all matches.
-  public static let processTreshold = 5
+  private let terminationTreshold: Int
   private let inspector: ProcessInspector
   private let interval: Duration
   private var monitoringTask: Task<Void, Error>? = nil
@@ -53,16 +53,20 @@ public actor ThumbnailWatcher {
   public var isWatching: Bool { self.monitoringTask != nil }
 
   /// Creates a watcher that waits `interval` between scans.
+  ///
+  /// - Parameter terminationTreshold: The maximum number of matching processes allowed. Defaults to 5.
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
     inspector: ProcessInspector = ProcessInspector.shared,
+    terminationTreshold: Int = 5,
     interval: Duration = .seconds(5)
   ) {
     self.onTerminatedCallback = onTerminated
     self.onBeforeTerminationCallback = onBeforeTerminationCallback
     self.inspector = inspector
     self.interval = interval
+    self.terminationTreshold = terminationTreshold
   }
 
   deinit {
@@ -136,7 +140,7 @@ public actor ThumbnailWatcher {
   }
 
   private func handleSnapshotUpdate() throws -> [TerminatedProcess]? {
-    guard self.processesSnapshot.count > Self.processTreshold else {
+    guard self.processesSnapshot.count > self.terminationTreshold else {
       return nil
     }
     var terminatedProcesses = [TerminatedProcess]()
