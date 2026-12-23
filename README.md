@@ -53,7 +53,7 @@ Add this repository as a local Swift package and link the `ThumbnailWatch` libra
 ```swift
 import ThumbnailWatch
 
-let watcher = ThumbnailWatcher(
+let watcher = try ThumbnailWatcher(
     onTerminated: { processes in
         // WARN: This example prints full paths, 
         // which can include usernames and document names.
@@ -71,6 +71,22 @@ try await watcher.start()
 
 `start()` waits until monitoring ends. 
 Call `await watcher.stop()` from another task to request cancellation. 
+
+### Configuration
+
+Set these options when creating the watcher or update them from another task while it runs.
+
+| Option | Default | Allowed range | When changes take effect |
+| --- | --- | --- | --- |
+| `terminationThreshold` | 9 | 5–20 processes | On the next scan |
+| `interval` | 5 seconds | 1–60 seconds | After the current wait finishes |
+
+```swift
+try await watcher.setTerminationThreshold(15) // Terminate all matches at 16 or more.
+try await watcher.setInterval(.seconds(10))
+```
+
+The initializer and setters throw `ThumbnailWatcherError` for out-of-range values. A rejected update leaves that setting unchanged.
 
 ### Error handling
 

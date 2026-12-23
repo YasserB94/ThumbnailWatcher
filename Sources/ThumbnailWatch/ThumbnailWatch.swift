@@ -17,6 +17,12 @@ public enum ThumbnailWatcherError: Error, Equatable {
   case alreadyStarted
   /// Sending SIGKILL failed with the given error number and process ID.
   case terminationFailed(Int32, pid_t)
+
+  /// The interval is outside the allowed range of 1 to 60 seconds.
+  case invalidInterval(Duration)
+
+  /// The termination threshold is outside the allowed range of 5 to 20.
+  case invalidTerminationThreshold(Int)
 }
 
 /// A record of a process targeted for termination.
@@ -41,9 +47,9 @@ public actor ThumbnailWatcher {
   private let onTerminatedCallback: OnTerminatedCallback
 
   /// The maximum number of matching processes allowed before the watcher sends SIGKILL to all matches.
-  private let terminationThreshold: Int
+  private(set) var terminationThreshold: Int
   private let inspector: ProcessInspector
-  private let interval: Duration
+  private(set) var interval: Duration
   private var monitoringTask: Task<Void, Error>? = nil
 
   /// The latest matching processes, captured before any termination attempts.
@@ -56,8 +62,10 @@ public actor ThumbnailWatcher {
 
   /// Creates a watcher that waits `interval` between scans.
   ///
-  /// - Parameter terminationThreshold: The maximum number of matching processes allowed. Defaults to 9. (kill at 10)
+  /// - Parameter terminationThreshold: The maximum number of matches allowed (5–20). Defaults to 9.
+  /// - Parameter interval: The delay between scans (1–60 seconds). Defaults to 5 seconds.
   /// - Parameter processNames: Track custom processes by name instead of the default: "OfficeThumbnailExtension","WebThumbnailExtension"
+  /// - Throws: A ``ThumbnailWatcherError`` if either value is outside its allowed range.
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
@@ -65,13 +73,37 @@ public actor ThumbnailWatcher {
     terminationThreshold: Int = 9,
     interval: Duration = .seconds(5),
     processNames: [String]? = nil
-  ) {
+  ) throws {
     self.onTerminatedCallback = onTerminated
     self.onBeforeTerminationCallback = onBeforeTerminationCallback
     self.inspector = inspector
-    self.interval = interval
-    self.terminationThreshold = terminationThreshold
+    self.interval = try Self.validatedInterval(interval)
+    self.terminationThreshold = try Self.validatedThreshold(terminationThreshold)
     self.processNames = processNames
+  }
+
+  /// Sets the maximum number of matches allowed (5–20) starting with the next scan.
+  public func setTerminationThreshold(_ threshold: Int = 9) throws {
+    self.terminationThreshold = try Self.validatedThreshold(threshold)
+  }
+
+  /// Sets the delay between scans (1–60 seconds). Any wait in progress finishes first.
+  public func setInterval(_ interval: Duration) throws {
+    self.interval = try Self.validatedInterval(interval)
+  }
+
+  private static func validatedThreshold(_ threshold: Int) throws -> Int {
+    guard (5...20).contains(threshold) else {
+      throw ThumbnailWatcherError.invalidTerminationThreshold(threshold)
+    }
+    return threshold
+  }
+
+  private static func validatedInterval(_ interval: Duration) throws -> Duration {
+    guard (Duration.seconds(1)...Duration.seconds(60)).contains(interval) else {
+      throw ThumbnailWatcherError.invalidInterval(interval)
+    }
+    return interval
   }
 
   deinit {

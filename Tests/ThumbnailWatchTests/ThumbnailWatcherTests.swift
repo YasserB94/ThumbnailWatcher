@@ -4,7 +4,45 @@ import Testing
 
 @Suite
 struct ThumbnailWatcherTests {
-  private let watcher = ThumbnailWatcher(onTerminated: { _ in }, terminationThreshold: .max)
+  private let watcher: ThumbnailWatcher
+
+  init() throws {
+    watcher = try ThumbnailWatcher(onTerminated: { _ in }, processNames: [])
+  }
+
+  @Test func thresholdLimits() async throws {
+    for value in [5, 20] {
+      try await watcher.setTerminationThreshold(value)
+      #expect(await watcher.terminationThreshold == value)
+    }
+    for value in [4, 21] {
+      let error = ThumbnailWatcherError.invalidTerminationThreshold(value)
+      #expect(throws: error) {
+        try ThumbnailWatcher(onTerminated: { _ in }, terminationThreshold: value)
+      }
+      await #expect(throws: error) {
+        try await watcher.setTerminationThreshold(value)
+      }
+      #expect(await watcher.terminationThreshold == 20)
+    }
+  }
+
+  @Test func intervalLimits() async throws {
+    for value in [Duration.seconds(1), .seconds(60)] {
+      try await watcher.setInterval(value)
+      #expect(await watcher.interval == value)
+    }
+    for value in [Duration.milliseconds(999), .milliseconds(60_001)] {
+      let error = ThumbnailWatcherError.invalidInterval(value)
+      #expect(throws: error) {
+        try ThumbnailWatcher(onTerminated: { _ in }, interval: value)
+      }
+      await #expect(throws: error) {
+        try await watcher.setInterval(value)
+      }
+      #expect(await watcher.interval == .seconds(60))
+    }
+  }
 
   /// Helper since start never stops we ensure we terminate it ourselves
   private func withRunningWatcher(_ check: () async -> Void) async throws {
@@ -59,4 +97,5 @@ struct ThumbnailWatcherTests {
     await watcher.stop()
     #expect(await watcher.isWatching == false)
   }
+
 }
