@@ -52,21 +52,26 @@ public actor ThumbnailWatcher {
   /// Whether the monitoring task is still active.
   public var isWatching: Bool { self.monitoringTask != nil }
 
+  public let processNames: [String]?
+
   /// Creates a watcher that waits `interval` between scans.
   ///
-  /// - Parameter terminationThreshold: The maximum number of matching processes allowed. Defaults to 9.
+  /// - Parameter terminationThreshold: The maximum number of matching processes allowed. Defaults to 9. (kill at 10)
+  /// - Parameter processNames: Track custom processes by name instead of the default: "OfficeThumbnailExtension","WebThumbnailExtension"
   public init(
     onTerminated: @escaping OnTerminatedCallback,
     onBeforeTerminationCallback: OnBeforeTerminationCallback? = nil,
     inspector: ProcessInspector = ProcessInspector.shared,
     terminationThreshold: Int = 9,
-    interval: Duration = .seconds(5)
+    interval: Duration = .seconds(5),
+    processNames: [String]? = nil
   ) {
     self.onTerminatedCallback = onTerminated
     self.onBeforeTerminationCallback = onBeforeTerminationCallback
     self.inspector = inspector
     self.interval = interval
     self.terminationThreshold = terminationThreshold
+    self.processNames = processNames
   }
 
   deinit {
@@ -121,8 +126,14 @@ public actor ThumbnailWatcher {
     for pid in pids {
       do {
         let info = try self.inspector.getInfo(pid: pid)
-        guard ThumbnailProcessName(rawValue: info.name) != nil else {
-          continue
+        if let processNames = self.processNames {
+          guard processNames.contains(where: { $0 == info.name }) else {
+            continue
+          }
+        } else {
+          guard ThumbnailProcessName(rawValue: info.name) != nil else {
+            continue
+          }
         }
         infos.append(info)
       } catch let error as POSIXError {
