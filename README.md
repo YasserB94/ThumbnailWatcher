@@ -35,10 +35,10 @@ This also allows me to easily build small applications or cli tools sharing this
 
 > **With the default limit of 9, a count of 10 triggers SIGKILL for all 10 matching processes.** This can interrupt thumbnail generation. _(Since OfficeThumbnailExtension seems to be the cause of the repeated calls its killed as well.)_
 
-Before sending each signal the watcher collects the process details and open file paths and calls the optional `onBeforeTerminationCallback`. 
+Each scan that exceeds the threshold is a separate incident. Both callbacks receive the same `incidentID` (a UUID) as their first argument, so you can group records from that scan.
 
-After the batch finishes, `onTerminated` receives the records.
-
+- `onBeforeTerminationCallback` (optional) receives each process and its open file paths before the watcher attempts to terminate it.
+- `onTerminated` receives the full batch once processing finishes.
 
 > [!NOTE] 
 > The code silently skips processes on permission errors. 
@@ -54,12 +54,15 @@ Add this repository as a local Swift package and link the `ThumbnailWatch` libra
 import ThumbnailWatch
 
 let watcher = try ThumbnailWatcher(
-    onTerminated: { processes in
+    onTerminated: { incidentID, processes in
         // WARN: This example prints full paths, 
         // which can include usernames and document names.
         for process in processes {
-            print(process.info.name, process.info.pid, process.filePaths)
+            print(incidentID, process.info.name, process.info.pid, process.filePaths)
         }
+    },
+    onBeforeTerminationCallback: { incidentID, process, _ in
+        print(incidentID, "Attempting to terminate PID", process.pid)
     },
     terminationThreshold: 5, // kills when 6 or more are running 
     interval: .seconds(5) // check every 5s
