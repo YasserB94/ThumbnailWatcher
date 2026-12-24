@@ -7,7 +7,7 @@ struct ThumbnailWatcherTests {
   private let watcher: ThumbnailWatcher
 
   init() throws {
-    watcher = try ThumbnailWatcher(onTerminated: { _ in }, processNames: [])
+    watcher = try ThumbnailWatcher(onTerminated: { _, _ in }, processNames: [])
   }
 
   @Test func thresholdLimits() async throws {
@@ -18,7 +18,7 @@ struct ThumbnailWatcherTests {
     for value in [4, 21] {
       let error = ThumbnailWatcherError.invalidTerminationThreshold(value)
       #expect(throws: error) {
-        try ThumbnailWatcher(onTerminated: { _ in }, terminationThreshold: value)
+        try ThumbnailWatcher(onTerminated: { _, _ in }, terminationThreshold: value)
       }
       await #expect(throws: error) {
         try await watcher.setTerminationThreshold(value)
@@ -35,7 +35,7 @@ struct ThumbnailWatcherTests {
     for value in [Duration.milliseconds(999), .milliseconds(60_001)] {
       let error = ThumbnailWatcherError.invalidInterval(value)
       #expect(throws: error) {
-        try ThumbnailWatcher(onTerminated: { _ in }, interval: value)
+        try ThumbnailWatcher(onTerminated: { _, _ in }, interval: value)
       }
       await #expect(throws: error) {
         try await watcher.setInterval(value)
