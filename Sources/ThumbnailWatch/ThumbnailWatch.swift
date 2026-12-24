@@ -37,13 +37,13 @@ public struct TerminatedProcess: Sendable, Codable {
 public actor ThumbnailWatcher {
   /// Runs before each SIGKILL. Throwing stops monitoring before the signal is sent.
   public typealias OnBeforeTerminationCallback =
-    @Sendable (_ process: ProcessInfo, _ filePaths: [String]) throws -> Void
+    @Sendable (_ incidentID: UUID, _ process: ProcessInfo, _ filePaths: [String]) throws -> Void
 
   private let onBeforeTerminationCallback: OnBeforeTerminationCallback?
 
   /// Receives the batch after the watcher finishes sending termination signals.
   public typealias OnTerminatedCallback =
-    @Sendable (_ processes: [TerminatedProcess]) async throws -> Void
+    @Sendable (_ incidentID: UUID, _ processes: [TerminatedProcess]) async throws -> Void
   private let onTerminatedCallback: OnTerminatedCallback
 
   /// The maximum number of matching processes allowed before the watcher sends SIGKILL to all matches.
@@ -127,10 +127,13 @@ public actor ThumbnailWatcher {
     self.monitoringTask = Task { [weak self] in
       while !Task.isCancelled {
         guard let self = self else { break }
+
         try await self.updateProcessesSnapshot()
-        let terminated = try await self.handleSnapshotUpdate()
+
+        let incidentID = UUID()
+        let terminated = try await self.handleSnapshotUpdate(incidentID: incidentID)
         if let terminated = terminated, terminated.count > 0 {
-          try await self.onTerminatedCallback(terminated)
+          try await self.onTerminatedCallback(incidentID, terminated)
         }
         try await Task.sleep(for: self.interval)
       }
@@ -182,7 +185,7 @@ public actor ThumbnailWatcher {
     self.processesSnapshot = infos
   }
 
-  private func handleSnapshotUpdate() throws -> [TerminatedProcess]? {
+  private func handleSnapshotUpdate(incidentID: UUID) throws -> [TerminatedProcess]? {
     guard self.processesSnapshot.count > self.terminationThreshold else {
       return nil
     }
@@ -194,7 +197,7 @@ public actor ThumbnailWatcher {
         descriptors: try self.inspector.getFileDescriptors(of: info.pid)
       )
       terminatedProcesses.append(TerminatedProcess(info: info, filePaths: files))
-      try self.onBeforeTerminationCallback?(info, files)
+      try self.onBeforeTerminationCallback?(incidentID, info, files)
       try self.killProcess(info: info)
     }
     // Communicate
