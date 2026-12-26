@@ -189,38 +189,54 @@ public actor ThumbnailWatcher {
     guard self.processesSnapshot.count > self.terminationThreshold else {
       return nil
     }
+
     var terminatedProcesses = [TerminatedProcess]()
+
     for info in self.processesSnapshot {
-      // Get the files for each process
-      let files = try self.inspector.getFilePaths(
-        pid: info.pid,
-        descriptors: try self.inspector.getFileDescriptors(of: info.pid)
-      )
-      terminatedProcesses.append(TerminatedProcess(info: info, filePaths: files))
+      let files: [String]
+      do {
+        // Get the files for each process
+        let descriptors = try self.inspector.getFileDescriptors(of: info.pid)
+        files = try self.inspector.getFilePaths(
+          pid: info.pid,
+          descriptors: descriptors
+        )
+      } catch let error as POSIXError where error.code == .ESRCH {
+        // Process is already dead
+        continue
+      }
+
       try self.onBeforeTerminationCallback?(incidentID, info, files)
-      try self.killProcess(info: info)
+
+      guard try self.killProcess(info: info) else {
+        continue
+      }
+
+      terminatedProcesses.append(TerminatedProcess(info: info, filePaths: files))
     }
     // Communicate
     return terminatedProcesses
   }
 
-  private func terminateProcess(process: ProcessInfo) throws -> [String] {
-    let descriptors = try self.inspector.getFileDescriptors(of: process.pid)
-    let files = try self.inspector.getFilePaths(pid: process.pid, descriptors: descriptors)
-    return files
-  }
-
-  private func killProcess(info: ProcessInfo) throws {
+  private func killProcess(info: ProcessInfo) throws -> Bool {
     let pid = info.pid
     // man 2 kill
     guard pid > 0 else { throw POSIXError(.EINVAL) }
 
     // Guard - Check if the given info still belongs to the active pid
-    let current = try self.inspector.getInfo(pid: pid)
+    let current: ProcessInfo
+    do {
+      current = try self.inspector.getInfo(pid: pid)
+    } catch let error as POSIXError where error.code == .ESRCH {
+      // Process is dead already
+      return false
+    }
+
+    /// PID might be assigned to another process by now
     guard current.startTime == info.startTime,
       current.name == info.name
     else {
-      return
+      return false
     }
 
     let res = Darwin.kill(pid, SIGKILL)
@@ -233,11 +249,12 @@ public actor ThumbnailWatcher {
       switch code {
       // Already dead
       case .ESRCH:
-        return
+        return false
       default:
         throw POSIXError(code)
       }
     }
+    return true
   }
 
 }
