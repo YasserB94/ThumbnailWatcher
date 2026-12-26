@@ -158,9 +158,9 @@ public struct ProcessInspector: Sendable {
     return path.isEmpty ? nil : path
   }
 
-  /// Returns paths in descriptor order, skipping descriptors without a path.
-  public func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) throws -> [String] {
-    return try descriptors.map { try self.getFilePath(pid: pid, descriptor: $0) }.compactMap { $0 }
+  /// Returns paths in descriptor order, skipping descriptors without a path or those with errors
+  public func getFilePaths(pid: pid_t, descriptors: [proc_fdinfo]) -> [String] {
+    return descriptors.map { try? self.getFilePath(pid: pid, descriptor: $0) }.compactMap { $0 }
   }
 
   /// Strips any trailing empty bytes and returns an UTF-8 string

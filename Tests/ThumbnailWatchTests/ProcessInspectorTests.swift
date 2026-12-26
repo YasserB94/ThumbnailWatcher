@@ -70,7 +70,7 @@ struct ProcessInspectorTests {
     let fd = open("/dev/null", O_RDONLY)
     try #require(fd >= 0)
     defer { close(fd) }
-    let paths = try ProcessInspector.shared.getFilePaths(
+    let paths = ProcessInspector.shared.getFilePaths(
       pid: pid,
       descriptors: try ProcessInspector.shared.getFileDescriptors(of: pid)
     )

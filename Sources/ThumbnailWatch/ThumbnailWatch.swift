@@ -197,7 +197,7 @@ public actor ThumbnailWatcher {
       do {
         // Get the files for each process
         let descriptors = try self.inspector.getFileDescriptors(of: info.pid)
-        files = try self.inspector.getFilePaths(
+        files = self.inspector.getFilePaths(
           pid: info.pid,
           descriptors: descriptors
         )
