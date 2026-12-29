@@ -9,6 +9,9 @@ public enum ThumbnailProcessName: String, CaseIterable {
   case office = "OfficeThumbnailExtension"
   /// The web thumbnail extension.
   case web = "WebThumbnailExtension"
+
+  /// Web thumbnail extension sub process
+  case webContent = "WebThumbnailExtension Web Content"
 }
 
 /// Errors raised while monitoring thumbnail processes.
