@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 // The Swift Programming Language
 // https://docs.swift.org/swift-book
@@ -9,7 +10,6 @@ public enum ThumbnailProcessName: String, CaseIterable {
   case office = "OfficeThumbnailExtension"
   /// The web thumbnail extension.
   case web = "WebThumbnailExtension"
-
   /// Web thumbnail extension sub process
   case webContent = "WebThumbnailExtension Web Content"
 }
@@ -164,16 +164,9 @@ public actor ThumbnailWatcher {
     for pid in pids {
       do {
         let info = try self.inspector.getInfo(pid: pid)
-        if let processNames = self.processNames {
-          guard processNames.contains(where: { $0 == info.name }) else {
-            continue
-          }
-        } else {
-          guard ThumbnailProcessName(rawValue: info.name) != nil else {
-            continue
-          }
+        if self.shouldIncludeProcess(info) {
+          infos.append(info)
         }
-        infos.append(info)
       } catch let error as POSIXError {
         switch error.code {
         // man 2 intro
@@ -186,6 +179,20 @@ public actor ThumbnailWatcher {
       }
     }
     self.processesSnapshot = infos
+  }
+
+  private func shouldIncludeProcess(_ process: ProcessInfo) -> Bool {
+    if matchesName(process.name) { return true }
+    guard let displayName = NSRunningApplication(processIdentifier: process.pid)?.localizedName
+    else {
+      return false
+    }
+    return matchesName(displayName)
+  }
+
+  private func matchesName(_ name: String) -> Bool {
+    if let processNames { return processNames.contains(name) }
+    return ThumbnailProcessName(rawValue: name) != nil
   }
 
   private func handleSnapshotUpdate(incidentID: UUID) throws -> [TerminatedProcess]? {
@@ -237,7 +244,8 @@ public actor ThumbnailWatcher {
 
     /// PID might be assigned to another process by now
     guard current.startTime == info.startTime,
-      current.name == info.name
+      current.name == info.name,
+      self.shouldIncludeProcess(current)
     else {
       return false
     }
